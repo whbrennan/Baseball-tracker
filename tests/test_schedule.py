@@ -223,3 +223,131 @@ def test_write_grows_sheet_when_needed():
     ws = FakeWorksheet("Schedule", [SS.SHEET_COLUMNS], row_count=2)
     SS.write_to_sheet(ws, [game("A", f"2026-03-{d:02d}") for d in range(1, 11)], 1)
     assert len(records(ws)) == 10 and ws.row_count >= 11
+
+
+# ── game status, doubleheaders, notes, IDs (#31) ──────────────────────────────
+
+def table_games(fixture, school):
+    soup = BeautifulSoup(load_fixture(fixture), "html.parser")
+    return SS.number_games(SS.parse_table_layout(soup, school, "D1", ""))
+
+
+def test_postponed_and_cancelled_from_the_result_column():
+    games = table_games("monmouth_schedule", "Monmouth")
+    by_date = {(g["DATE"], g["OPPONENT"]): g for g in games}
+    assert by_date[("2026-03-04", "NJIT")]["STATUS"] == "postponed"
+    assert by_date[("2026-04-25", "Rider")]["STATUS"] == "cancelled"
+    assert by_date[("2026-05-06", "FDU")]["STATUS"] == "cancelled"
+    assert sum(g["STATUS"] == "final" for g in games) == 53
+
+
+def test_suspended_game_finished_later_is_final_with_a_note():
+    games = table_games("iona_schedule", "Iona")
+    g = next(g for g in games if g["DATE"] == "2026-04-25" and g["OPPONENT"].startswith("Fairfield"))
+    assert (g["STATUS"], g["TIME"], g["RESULT"]) == ("final", "TBA", "L, 1-5")
+    assert g["NOTE"] == "Suspended to 4/26 at 11 A.M."
+
+
+def test_time_notes_are_split_off():
+    games = table_games("iona_schedule", "Iona")
+    noted = {g["NOTE"]: g["TIME"] for g in games if g["NOTE"].startswith("note")}
+    assert noted == {"note date change": "1PM", "note time change": "2PM", "note venue, time change": "Noon"}
+
+
+def test_doubleheaders_are_numbered_in_page_order():
+    games = table_games("etsu_schedule", "East Tennessee State")
+    day = [g for g in games if g["DATE"] == "2026-02-14"]
+    assert [(g["TIME"], g["GAME_NUM"]) for g in day] == [("Noon", "1"), ("4pm", "2")]
+    assert all(g["GAME_NUM"] == "1" for g in games if g["DATE"] == "2026-02-13")
+
+
+def test_game_ids_from_box_scores_else_stable_fallback():
+    games = table_games("monmouth_schedule", "Monmouth")
+    played = [g for g in games if g["STATUS"] == "final"]
+    assert all(g["GAME_ID"].startswith("box-") for g in played)
+    assert len({g["GAME_ID"] for g in games}) == len(games)
+    njit = next(g for g in games if g["OPPONENT"] == "NJIT" and g["DATE"] == "2026-03-04")
+    assert njit["GAME_ID"] == "monmouth-2026-03-04-1"
+
+
+def test_json_layout_game_ids():
+    html = (ROOT / "gw_sample.txt").read_text(encoding="utf-8")
+    games = SS.parse_json_layout(BeautifulSoup(html, "html.parser"), "George Washington", "D1", "45")
+    assert games[0]["GAME_ID"] == "game-15448"
+    assert {g["STATUS"] for g in games} == {"final", "scheduled"}
+
+
+@pytest.mark.parametrize("result, texts, status", [
+    ("W, 6-5", (), "final"),
+    ("L, 5-6 (12 Inn.)", (), "final"),
+    ("Canceled", (), "cancelled"),
+    ("CANCELED", (), "cancelled"),
+    ("Postponed", (), "postponed"),
+    ("PPD", (), "postponed"),
+    ("", ("Suspended to 4/26",), "suspended"),
+    ("W, 1-0", ("Suspended to 4/26",), "final"),
+    ("", ("Canceled - weather",), "cancelled"),
+    ("", (), "scheduled"),
+])
+def test_game_status(result, texts, status):
+    assert SS.game_status(result, *texts) == status
+
+
+@pytest.mark.parametrize("raw, time, note", [
+    ("4:00 p.m.", "4:00PM", ""),
+    ("2 pm", "2pm", ""),
+    ("11 A.M.", "11AM", ""),
+    ("Noon", "Noon", ""),
+    ("tbd", "TBA", ""),
+    ("4:00 PM CST", "4:00PMCST", ""),
+    ("1 PM (note date change)", "1PM", "note date change"),
+    ("Suspended to 4/26 at 11 A.M.", "TBA", "Suspended to 4/26 at 11 A.M."),
+    ("", "TBA", ""),
+])
+def test_split_time(raw, time, note):
+    assert SS.split_time(raw) == (time, note)
+
+
+def test_kept_rows_from_before_these_columns_get_them():
+    old = [{"SCHOOL": "A", "DATE": "2026-03-01", "TIME": "1PM", "RESULT": "Postponed"},
+           {"SCHOOL": "A", "DATE": "2026-03-01", "TIME": "4PM", "RESULT": "W, 2-1"}]
+    SS.number_games(old)
+    assert [(g["STATUS"], g["GAME_NUM"], g["GAME_ID"]) for g in old] == [
+        ("postponed", "1", "a-2026-03-01-1"), ("final", "2", "a-2026-03-01-2")]
+
+
+# ── today-only refresh ────────────────────────────────────────────────────────
+
+def test_today_refresh_scrapes_only_schools_playing_today(monkeypatch):
+    today = SS.today_et()
+    header = SS.SHEET_COLUMNS
+    def row(school, date, result=""):
+        g = SS._build_game(school, "D1", date, "1PM", "Opp", "H", "", "", result, "")
+        return [g.get(c, "") for c in header]
+    from fake_sheets import FakeSpreadsheet
+    book = FakeSpreadsheet({"Schedule": [header, row("A", today), row("B", "2026-03-01", "W, 1-0")]})
+    ws = book.worksheet("Schedule")
+    monkeypatch.setattr(SS, "get_sheet", lambda: ws)
+    scraped = []
+    def fake_scrape(cfg):
+        scraped.append(cfg["school"])
+        return [SS._build_game(cfg["school"], "D1", today, "1PM", "Opp", "H", "", "", "W, 3-2", "")]
+    monkeypatch.setattr(SS, "scrape_school", fake_scrape)
+    monkeypatch.setattr(SS.time, "sleep", lambda s: None)
+    monkeypatch.setattr(SS, "SCHOOLS_FILE", str(ROOT / "schools.json"))
+    monkeypatch.setattr(SS.json, "load", lambda f: [{"school": "A"}, {"school": "B"}])
+    assert SS.main(today_only=True) is False
+    assert scraped == ["A"]
+    rows = records(ws)
+    assert {(r["SCHOOL"], r["RESULT"], r["STATUS"]) for r in rows} == {("A", "W, 3-2", "final"), ("B", "W, 1-0", "final")}
+    assert records(book.worksheet("Run_Log"))[0]["Script"] == "Schedule refresh (today)"
+
+
+def test_today_refresh_with_no_games_does_nothing(monkeypatch):
+    from fake_sheets import FakeSpreadsheet
+    book = FakeSpreadsheet({"Schedule": [SS.SHEET_COLUMNS]})
+    monkeypatch.setattr(SS, "get_sheet", lambda: book.worksheet("Schedule"))
+    monkeypatch.setattr(SS, "SCHOOLS_FILE", str(ROOT / "schools.json"))
+    monkeypatch.setattr(SS, "scrape_school", lambda cfg: (_ for _ in ()).throw(AssertionError("scraped")))
+    assert SS.main(today_only=True) is False
+    assert book.worksheet("Schedule").get_all_values() == [SS.SHEET_COLUMNS]

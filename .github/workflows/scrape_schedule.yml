@@ -4,12 +4,19 @@ on:
   schedule:
     # In season (February–June): every 3 hours.
     - cron: '0 */3 * 2-6 *'
+    # In season, game hours (11am–11pm EDT): refresh only the schools playing
+    # today, at :15 and :45 so it never overlaps the full run on the hour.
+    - cron: '15,45 15-23,0-3 * 2-6 *'
     # January, while schedules are being finalised: daily.
     - cron: '41 14 * 1 *'
     # Rest of the offseason: weekly (Monday), to pick up newly published schedules.
     - cron: '41 14 * 7-12 1'
   workflow_dispatch:
-    # Also allows manual trigger from GitHub Actions tab
+    inputs:
+      today_only:
+        description: "Only refresh schools with a game today"
+        type: boolean
+        default: false
 
 # Least privilege: this workflow's token can only read the repository.
 permissions:
@@ -48,4 +55,5 @@ jobs:
         env:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
-        run: python scrape_schedule.py
+          TODAY_ONLY: ${{ github.event.schedule == '15,45 15-23,0-3 * 2-6 *' || inputs.today_only }}
+        run: python scrape_schedule.py $([ "$TODAY_ONLY" = true ] && echo --today)

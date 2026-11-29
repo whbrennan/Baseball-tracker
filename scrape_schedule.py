@@ -19,6 +19,7 @@ import re
 import sys
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import gspread
 import requests
@@ -49,7 +50,12 @@ HEADERS = {"User-Agent": BROWSER_UA}
 SHEET_COLUMNS = [
     "SCHOOL", "DIVISION", "DATE", "TIME", "OPPONENT",
     "HOME_AWAY", "LOCATION", "TV", "RESULT", "ESPN_TEAM_ID", "LAST_UPDATED", "SEASON",
+    "STATUS", "GAME_NUM", "GAME_ID", "NOTE",
 ]
+
+# STATUS values. "live" is never written here: the dashboard knows a game is
+# in progress from ESPN, not from the schedule page.
+STATUSES = ("scheduled", "final", "postponed", "cancelled", "suspended")
 
 # A separate home/away column, and what its values mean. Wins over "vs."/"at".
 HOME_AWAY_HEADERS = {"AT", "H/A", "HOME/AWAY", "HOME / AWAY"}
@@ -155,7 +161,11 @@ def parse_json_layout(soup, school, division, espn_team_id):
                 continue
 
             # ── Time ──
-            game_time = normalise_time(str(res(game_obj.get("time", "TBA")) or "TBA"))
+            game_time, note = split_time(str(res(game_obj.get("time", "TBA")) or "TBA"))
+            noplay = str(res(game_obj.get("noplay_text", "")) or "").strip()
+            if noplay:
+                note = f"{note}; {noplay}".strip("; ")
+            game_id = res(game_obj.get("id"))
 
             # ── Home / Away ──
             loc_ind   = str(res(game_obj.get("location_indicator", "H"))).upper()
@@ -192,7 +202,8 @@ def parse_json_layout(soup, school, division, espn_team_id):
                     result = f"{str(status).upper()}, {team_score}-{opp_score}"
 
             games.append(_build_game(school, division, date_fmt, game_time, opponent,
-                                     home_away, location, tv, result, espn_team_id))
+                                     home_away, location, tv, result, espn_team_id,
+                                     note=note, game_id=f"game-{game_id}" if game_id not in (None, "") else ""))
         except Exception as e:
             print(f"  [warn] JSON game parse error: {e}")
             continue
@@ -291,7 +302,11 @@ def _extract_from_table_row(cells, col_map, school, division, espn_team_id):
     if not game_time:
         game_time = (extract_time(cell_text(date_idx)) or
                      extract_time(opp_raw) or "TBA")
-    game_time = normalise_time(game_time)
+    game_time, note = split_time(game_time)
+
+    # The box score link, once a game has one, gives a stable ID.
+    box = next((m.group(1) for c in cells for a in c.find_all("a")
+                for m in [BOXSCORE_ID.search(a.get("href", ""))] if m), "")
 
     tv = ""
     if "tv" in col_map:
@@ -305,13 +320,14 @@ def _extract_from_table_row(cells, col_map, school, division, espn_team_id):
                     break
 
     return _build_game(school, division, date_fmt, game_time, opponent,
-                       home_away, location, tv, result, espn_team_id)
+                       home_away, location, tv, result, espn_team_id,
+                       note=note, game_id=f"box-{box}" if box else "")
 
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
 def _build_game(school, division, date, time_, opponent, home_away,
-                location, tv, result, espn_team_id):
+                location, tv, result, espn_team_id, note="", game_id=""):
     return {
         "SCHOOL":       school,
         "DIVISION":     division,
@@ -325,7 +341,48 @@ def _build_game(school, division, date, time_, opponent, home_away,
         "ESPN_TEAM_ID": str(espn_team_id) if espn_team_id else "",
         "LAST_UPDATED": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "SEASON":       str(game_season(date)),
+        "STATUS":       game_status(result, time_, note),
+        "GAME_NUM":     "",   # set by number_games() once a school's games are known
+        "GAME_ID":      game_id,
+        "NOTE":         note,
     }
+
+
+BOXSCORE_ID = re.compile(r"/boxscore/(\d+)")
+
+
+def game_status(result, *texts):
+    """scheduled, final, postponed, cancelled or suspended, from a game's text.
+
+    A result (W/L/T and a score) means the game was played, even if it was
+    suspended and finished on a later day.
+    """
+    if re.match(r"^[WLT],", str(result or "")):
+        return "final"
+    blob = " ".join([str(result or "")] + [str(t or "") for t in texts]).lower()
+    if "cancel" in blob:
+        return "cancelled"
+    if "postpon" in blob or re.search(r"\bppd\b", blob):
+        return "postponed"
+    if "suspend" in blob:
+        return "suspended"
+    return "scheduled"
+
+
+def number_games(games):
+    """Fill GAME_NUM (1, 2, ... per school per day, in page order), any missing
+    STATUS, and a GAME_ID for games without a site ID. Returns the games."""
+    counts = {}
+    for game in games:
+        key = (game.get("SCHOOL", ""), game.get("DATE", ""))
+        counts[key] = counts.get(key, 0) + 1
+        game["GAME_NUM"] = str(counts[key])
+        if game.get("STATUS") not in STATUSES:
+            game["STATUS"] = game_status(game.get("RESULT"), game.get("TIME"), game.get("NOTE"))
+        if not game.get("GAME_ID"):
+            slug = re.sub(r"[^a-z0-9]+", "-", str(game.get("SCHOOL", "")).lower()).strip("-")
+            game["GAME_ID"] = f"{slug}-{game.get('DATE', '')}-{counts[key]}"
+    return games
 
 
 def game_season(date):
@@ -368,16 +425,42 @@ def parse_date(raw, season=None):
     return None
 
 
+_TIME_AT_START = re.compile(
+    r"^(\d{1,2}(?::\d{2})?\s*[ap]\.?\s*m\.?(?:\s*\(?(?:[ECMP][SD]?T|ET|CT|MT|PT)\)?)?|noon|midnight|tba|tbd)(?=[\s(,;\-]|$)",
+    re.IGNORECASE)
+
+
+def split_time(raw):
+    """Split a schedule's time cell into (time, note).
+
+    "4:00 p.m." -> ("4:00PM", ""); "1 PM (note date change)" -> ("1PM", "note
+    date change"); "Suspended to 4/26 at 11 A.M." -> ("TBA", that text). The
+    time keeps the compact form the dashboard expects; the note keeps its spaces.
+    """
+    text = " ".join(str(raw or "").split())
+    if not text:
+        return "TBA", ""
+    m = _TIME_AT_START.match(text)
+    if not m:
+        return "TBA", text
+    time_part = m.group(1)
+    if time_part.lower() in ("tba", "tbd"):
+        time_part = "TBA"
+    rest = text[m.end():].strip(" -·,;")
+    if rest.startswith("(") and rest.endswith(")") and rest.count("(") == 1:
+        rest = rest[1:-1].strip()
+    return normalise_time(time_part), rest
+
+
 def extract_time(raw):
     m = re.search(r"(\d{1,2}:\d{2}\s*[ap]\.?m\.?)", raw, re.IGNORECASE)
     return normalise_time(m.group(1)) if m else None
 
 
 def normalise_time(raw):
-    return (str(raw).strip()
-            .replace("a.m.", "AM").replace("p.m.", "PM")
-            .replace("A.M.", "AM").replace("P.M.", "PM")
-            .replace(" ", ""))
+    """Compact a time: "4:00 p.m." -> "4:00PM", "2 pm" -> "2pm", "11 A.M." -> "11AM"."""
+    text = re.sub(r"([aApP])\.\s*([mM])\.?", lambda m: (m.group(1) + m.group(2)).upper(), str(raw).strip())
+    return text.replace(" ", "")
 
 
 def parse_opponent(raw):
@@ -527,18 +610,42 @@ def write_to_sheet(sheet, all_games, previous_row_count):
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def main():
-    """Scrape every school. Returns True if the run failed overall."""
+def today_et():
+    return datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+
+
+def schools_playing(previous_games, date):
+    """Schools with a game on date in the sheet's current schedule."""
+    return {g.get("SCHOOL", "") for g in previous_games if g.get("DATE") == date}
+
+
+def main(today_only=False):
+    """Scrape every school (or, with today_only, only the schools playing today,
+    for the frequent game-day refresh). Returns True if the run failed overall."""
     if not os.path.exists(SCHOOLS_FILE):
         sys.exit(f"ERROR: {SCHOOLS_FILE} not found.")
 
     with open(SCHOOLS_FILE) as f:
         schools = json.load(f)
+    school_names = [s.get("school", "?") for s in schools]
+    config = {s.get("school", "?"): s for s in schools}
 
-    print(f"Scraping {len(schools)} schools for the {SEASON} season...\n")
+    sheet = get_sheet()
+    previous_games, previous_row_count = read_existing_games(sheet)
+
+    targets = schools
+    if today_only:
+        playing = schools_playing(previous_games, today_et())
+        targets = [s for s in schools if s.get("school") in playing]
+        if not targets:
+            print(f"No tracked school plays today ({today_et()}); nothing to refresh.")
+            return False
+        print(f"Refreshing {len(targets)} school(s) playing today ({today_et()})...\n")
+    else:
+        print(f"Scraping {len(schools)} schools for the {SEASON} season...\n")
 
     new_by_school, errors = {}, {}
-    for school_cfg in schools:
+    for school_cfg in targets:
         school = school_cfg.get("school", "?")
         try:
             new_by_school[school] = scrape_school(school_cfg)
@@ -547,14 +654,13 @@ def main():
             errors[school] = str(e)
         time.sleep(1)
 
-    sheet = get_sheet()
-    previous_games, previous_row_count = read_existing_games(sheet)
-    school_names = [s.get("school", "?") for s in schools]
-    config = {s.get("school", "?"): s for s in schools}
+    # Schools not refreshed this run keep their rows (merge treats them as
+    # "no games scraped"); only the ones scraped are reported.
     all_games, kept = merge_with_previous(school_names, new_by_school, previous_games, config)
+    number_games(all_games)
 
     ok_schools, failed_schools = [], []
-    for school in school_names:
+    for school in [s.get("school", "?") for s in targets]:
         if school in errors or school in kept or not new_by_school.get(school):
             reason = errors.get(school) or kept.get(school) or "no games scraped"
             failed_schools.append(f"{school}: {reason}")
@@ -566,9 +672,10 @@ def main():
     else:
         print("WARNING: no games scraped and none on the sheet — sheet not updated.")
 
-    return record_run(sheet.spreadsheet, "Schedule scraper", ok_schools, failed_schools)
+    script = "Schedule refresh (today)" if today_only else "Schedule scraper"
+    return record_run(sheet.spreadsheet, script, ok_schools, failed_schools)
 
 
 if __name__ == "__main__":
-    if main():
+    if main(today_only="--today" in sys.argv[1:]):
         sys.exit(1)

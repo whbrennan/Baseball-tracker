@@ -41,7 +41,7 @@ school websites (Sidearm) ──> scraper.py / scrape_schedule.py on GitHub Acti
 - **Players**: `PlayerID, Name, School, Division (D1/D2/D3/NJCAA), Type (Hitter/Pitcher), Jersey, Stats_URL`. Hitters get batting + fielding, pitchers get pitching.
 - **Batting, Pitching, Defense**: one current row per player: `Last_Updated, PlayerID, Name, School, Division`, the stat columns (`BATTING_COLS`, `PITCHING_COLS`, `DEFENSE_COLS` in `scraper.py`), `Season`.
 - **Batting_History, Pitching_History, Defense_History**: a snapshot each time a player's line changes; also `Scraped_At_UTC, Business_Date_ET`.
-- **Schedule**: `SCHOOL, DIVISION, DATE, TIME, OPPONENT, HOME_AWAY (H/A/N), LOCATION, TV, RESULT, ESPN_TEAM_ID, LAST_UPDATED, SEASON`.
+- **Schedule**: `SCHOOL, DIVISION, DATE, TIME, OPPONENT, HOME_AWAY (H/A/N), LOCATION, TV, RESULT, ESPN_TEAM_ID, LAST_UPDATED, SEASON, STATUS, GAME_NUM, GAME_ID, NOTE`. `STATUS` is scheduled / final / postponed / cancelled / suspended (the dashboard adds "live" from ESPN); `GAME_NUM` numbers a school's games each day (doubleheaders); `GAME_ID` is the site's game or box-score ID, else school-date-number; `NOTE` holds text from the time cell such as "note date change" or "Suspended to 4/26 at 11 A.M.".
 - **Scrape_Log** (one row per player per run) and **Run_Log** (one row per run: status, failures, events).
 
 Columns are matched by header name, so order doesn't matter; new columns go after the last named header.
@@ -56,7 +56,8 @@ python -m pytest                       # offline, ~15 s
 # Need GOOGLE_CREDENTIALS (service-account JSON) and SPREADSHEET_ID:
 python scraper.py P002                 # one player (or TEST_PLAYER_ID=P002)
 python scraper.py                      # everyone
-python scrape_schedule.py              # every school (no single-school mode)
+python scrape_schedule.py              # every school
+python scrape_schedule.py --today      # only schools with a game today
 
 python check_season.py --season 2027   # preseason URL check (writes nothing)
 python -m http.server 8000             # dashboard at http://localhost:8000/?debug=1
@@ -75,7 +76,8 @@ on main.
 ## Workflows
 
 `scrape.yml` (stats; every 2 h Feb-Jun, weekly otherwise), `scrape_schedule.yml`
-(every 3 h Feb-Jun, daily in January, weekly otherwise), `backup.yml` (nightly
+(every 3 h Feb-Jun, plus today's schools every 30 min in game hours; daily in
+January, weekly otherwise), `backup.yml` (nightly
 in season), `tests.yml`, `security.yml` (CodeQL advanced setup, pip-audit,
 weekly report issue), `maintenance.yml` (monthly keep-alive, January
 checklist), and manual ones: `preseason.yml`, `fix_players.yml`,
