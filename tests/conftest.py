@@ -12,7 +12,7 @@ FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 # test pick up real credentials from the environment.
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-for var in ("GOOGLE_CREDENTIALS", "SPREADSHEET_ID", "PUSHOVER_USER_KEY", "PUSHOVER_API_TOKEN"):
+for var in ("GOOGLE_CREDENTIALS", "SPREADSHEET_ID"):
     os.environ.pop(var, None)
 
 
