@@ -157,7 +157,9 @@ def check_school(school_cfg, season, cache):
             if d_status == 200:
                 result.update(season=season_of_page(d_html), roster=parse_roster(d_html))
         elif status == 200:
-            shown = season_of_page(html)
+            # No year in the title (Gardner-Webb): it is still the page asked
+            # for, since the season's address didn't redirect.
+            shown = season_of_page(html) or season
             roster = parse_roster(html)
             if shown == season and roster:
                 result.update(state="published", season=shown, roster=roster)

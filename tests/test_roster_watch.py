@@ -113,3 +113,18 @@ def test_new_schools_wait_for_2027():
     later = {label for label, _ in C.targets(2027, schools, [])}
     assert "schedule: Gardner-Webb" not in now and "schedule: Gardner-Webb" in later
     assert len(now) == 21 and len(later) == 25  # +6 new schools, -W&M and Harford
+
+
+def test_season_page_without_a_year_in_its_title(monkeypatch):
+    html = load_fixture("cnu_roster_2027").replace("2027 Baseball Roster", "Baseball Roster")
+    monkeypatch.setattr(R, "fetch", lambda url: (200, html, ""))
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    res = R.check_school({"school": "X", "schedule_url": "https://x.edu/sports/baseball/schedule/{season}"}, 2027, {})
+    assert res["state"] == "published" and res["season"] == 2027 and len(res["roster"]) == 54
+
+
+def test_season_page_with_an_empty_roster(monkeypatch):
+    monkeypatch.setattr(R, "fetch", lambda url: (200, "<title>2027 Baseball Roster</title>", ""))
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    res = R.check_school({"school": "X", "schedule_url": "https://x.edu/sports/baseball/schedule/{season}"}, 2027, {})
+    assert res["state"] == "not_published" and res["detail"] == "2027 page has no roster yet"
