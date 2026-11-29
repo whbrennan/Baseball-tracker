@@ -165,7 +165,8 @@ def check_school(school_cfg, season, cache):
                 result.update(state="published", season=shown, roster=roster)
             else:
                 result.update(state="not_published", season=shown, roster=roster,
-                              detail=f"{season} page has no roster yet" if shown == season
+                              detail=(f"{season} page lists no players (not posted yet, or a page layout "
+                                      f"the watch can't read)") if shown == season
                               else f"page shows the {shown} roster")
         else:
             result["detail"] = f"HTTP {status}"

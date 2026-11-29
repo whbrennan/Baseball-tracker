@@ -127,4 +127,4 @@ def test_season_page_with_an_empty_roster(monkeypatch):
     monkeypatch.setattr(R, "fetch", lambda url: (200, "<title>2027 Baseball Roster</title>", ""))
     monkeypatch.setattr(R.time, "sleep", lambda s: None)
     res = R.check_school({"school": "X", "schedule_url": "https://x.edu/sports/baseball/schedule/{season}"}, 2027, {})
-    assert res["state"] == "not_published" and res["detail"] == "2027 page has no roster yet"
+    assert res["state"] == "not_published" and res["detail"].startswith("2027 page lists no players")
