@@ -250,8 +250,11 @@ def test_scrape_players_end_to_end(page, quick):
     serve(page, MARYLAND_URL, "maryland_stats", hits=hits)
     sheet = sheet_with([old_batting_row(this_season())])
 
-    ok, failed = S.scrape_players(sheet, page, [FETTERMAN, MENDEZ, CURLESS], schools=[])
+    ok, failed, events = S.scrape_players(sheet, page, [FETTERMAN, MENDEZ, CURLESS], schools=[])
     assert (ok, failed) == (["Tyler Fetterman", "David Mendez", "Tristan Curless"], [])
+    # New players with stats are first appearances; Mendez already had this season's line.
+    assert [(e["kind"], e["player_id"]) for e in events] == [
+        ("first_appearance", "P001"), ("first_appearance", "P099")]
     # One load per stats page, even with two ETSU hitters and two stat types each.
     assert sorted(hits) == [ETSU_URL, MARYLAND_URL]
 
@@ -291,7 +294,8 @@ def test_scrape_players_refuses_stats_that_went_down(page, quick):
     serve(page, MARYLAND_URL, "maryland_stats")
     before = old_batting_row(this_season(), AB="300", H="90")
     sheet = sheet_with([before])
-    ok, failed = S.scrape_players(sheet, page, [MENDEZ], schools=[])
+    ok, failed, events = S.scrape_players(sheet, page, [MENDEZ], schools=[])
+    assert events == []
     assert ok == [] and "went down" in failed[0]
     assert records(sheet.worksheet("Batting"))[0]["AB"] == "300"
     assert records(sheet.worksheet("Batting_History")) == []
@@ -301,7 +305,7 @@ def test_scrape_players_refuses_stats_that_went_down(page, quick):
 def test_scrape_players_reports_a_page_that_never_loads(page, quick):
     page.route(ETSU_URL, lambda route: route.abort())
     sheet = sheet_with()
-    ok, failed = S.scrape_players(sheet, page, [FETTERMAN, CURLESS], schools=[])
+    ok, failed, _ = S.scrape_players(sheet, page, [FETTERMAN, CURLESS], schools=[])
     assert ok == [] and len(failed) == 2 and "Could not load" in failed[0]
 
 

@@ -20,8 +20,6 @@ from sites import BROWSER_UA, load_schools, stats_layout, user_agent
 # ── CONFIG ────────────────────────────────────────────────────────────────────
 SPREADSHEET_ID    = os.environ.get("SPREADSHEET_ID")
 GOOGLE_CREDS_JSON = os.environ.get("GOOGLE_CREDENTIALS")
-PUSHOVER_USER     = os.environ.get("PUSHOVER_USER_KEY")
-PUSHOVER_TOKEN    = os.environ.get("PUSHOVER_API_TOKEN")
 
 UTC = ZoneInfo("UTC")
 EASTERN = ZoneInfo("America/New_York")
@@ -127,7 +125,10 @@ def stats_went_backwards(previous_row, mapped, stat_type):
             drops.append((col, previous_row.get(col), mapped.get(col)))
     return drops
 
-# ── THRESHOLD ALERTS ──────────────────────────────────────────────────────────
+# ── EVENTS: first appearances and thresholds ─────────────────────────────────
+# Notable changes found during a run. They are listed in the run log and the
+# Run_Log tab; nothing is sent anywhere, so an on-page alert or a push channel
+# can reuse them later.
 BATTING_THRESHOLDS = {
     "HR" : (">=", 1),
     "RBI": (">=", 3),
@@ -141,57 +142,57 @@ PITCHING_THRESHOLDS = {
     "IP" : (">=", 7.0),
 }
 
-# ── NOTIFICATIONS ─────────────────────────────────────────────────────────────
-def push(title, message, priority=0):
-    """Send a Pushover notification. Silently skips if credentials are missing."""
-    if not PUSHOVER_USER or not PUSHOVER_TOKEN:
-        print(f"    [Pushover skipped] {title}: {message}")
-        return
-    try:
-        requests.post(
-            "https://api.pushover.net/1/messages.json",
-            data={
-                "token"   : PUSHOVER_TOKEN,
-                "user"    : PUSHOVER_USER,
-                "title"   : title,
-                "message" : message,
-                "priority": priority,
-            },
-            timeout=10,
-        )
-    except Exception as e:
-        print(f"    Warning: Pushover error: {e}")
+
+def _stat_value(stat, value):
+    """A stat as a number for comparing; innings pitched counted in thirds."""
+    if stat == "IP":
+        outs = innings_to_outs(value)
+        return outs / 3 if outs is not None else None
+    return _to_number(value)
 
 
-def _threshold_triggered(new_val, old_val, op, cutoff):
-    """Return True if new_val newly crosses cutoff (old_val did not)."""
-    try:
-        nv = float(new_val) if new_val not in ("", "-", None) else None
-        ov = float(old_val) if old_val not in ("", "-", None) else None
-        if nv is None:
-            return False
-        meets_now  = (nv >= cutoff) if op == ">=" else (nv <= cutoff)
-        met_before = ((ov >= cutoff) if op == ">=" else (ov <= cutoff)) if ov is not None else False
-        return meets_now and not met_before
-    except (ValueError, TypeError):
+def _threshold_triggered(stat, new_val, old_val, op, cutoff):
+    """Return True if new_val meets the cutoff and old_val did not."""
+    nv, ov = _stat_value(stat, new_val), _stat_value(stat, old_val)
+    if nv is None:
         return False
+    meets = (lambda v: v >= cutoff) if op == ">=" else (lambda v: v <= cutoff)
+    return meets(nv) and not (ov is not None and meets(ov))
 
 
-def check_thresholds(player, new_stats, old_row, stat_type):
-    """Fire a Pushover alert when a player newly crosses a notable threshold."""
-    if old_row is None:
-        return
-    thresholds = BATTING_THRESHOLDS if stat_type == "batting" else PITCHING_THRESHOLDS
-    for stat, (op, cutoff) in thresholds.items():
-        new_val = new_stats.get(stat, "")
-        old_val = old_row.get(stat, "")
-        if _threshold_triggered(new_val, old_val, op, cutoff):
-            push(
-                f"ALERT: {player['Name']} -- {stat} alert",
-                f"{player['School']} ({player['Division']})\n"
-                f"{stat}: {new_val} (was {old_val or '--'})",
-                priority=0,
-            )
+def stat_events(player, stat_type, stats, old_row):
+    """Return the notable changes for one player and stat type, as dicts.
+
+    - "first_appearance": the player's first non-zero line this season.
+    - "threshold": a stat newly crossed one of the thresholds above.
+
+    A previous row from another season counts as no previous row, so a new
+    season starts fresh. Defense has no events.
+    """
+    cols, thresholds = {
+        "batting": (BATTING_COLS, BATTING_THRESHOLDS),
+        "pitching": (PITCHING_COLS, PITCHING_THRESHOLDS),
+    }.get(stat_type, (None, None))
+    if cols is None:
+        return []
+    previous = old_row if old_row is not None and same_season(old_row) else None
+    who = f"{player['Name']} ({player['School']}, {player['Division']})"
+    events = []
+    if (previous is None or is_zero_row(previous, cols)) and not is_zero_row(stats, cols):
+        if stat_type == "batting":
+            line = f"AVG {stats.get('AVG', '--')}, OPS {stats.get('OPS', '--')}, H {stats.get('H', '--')}"
+        else:
+            line = f"ERA {stats.get('ERA', '--')}, IP {stats.get('IP', '--')}, K {stats.get('SO', '--')}"
+        events.append({"kind": "first_appearance", "player_id": player["PlayerID"], "stat_type": stat_type,
+                       "message": f"{who} has arrived: {line}"})
+    if previous is not None:
+        for stat, (op, cutoff) in thresholds.items():
+            new_val, old_val = stats.get(stat, ""), previous.get(stat, "")
+            if _threshold_triggered(stat, new_val, old_val, op, cutoff):
+                events.append({"kind": "threshold", "player_id": player["PlayerID"], "stat_type": stat_type,
+                               "stat": stat, "value": new_val, "previous": old_val,
+                               "message": f"{who}: {stat} {new_val} (was {old_val or '--'})"})
+    return events
 
 # ── GOOGLE SHEETS ─────────────────────────────────────────────────────────────
 def connect():
@@ -903,30 +904,11 @@ def stat_types_for(player):
     return ["batting", "defense"] if player["Type"] == "Hitter" else ["pitching"]
 
 
-def notify(player, stat_type, stats, old_row):
-    """Pushover alerts for a first appearance or a newly crossed threshold."""
-    if stat_type == "batting":
-        if (old_row is None or is_zero_row(old_row, BATTING_COLS)) and not is_zero_row(stats, BATTING_COLS):
-            push(
-                f"Player {player['Name']} has arrived!",
-                f"{player['School']} ({player['Division']})\n"
-                f"AVG: {stats.get('AVG','--')}  OPS: {stats.get('OPS','--')}  H: {stats.get('H','--')}",
-                priority=1,
-            )
-        check_thresholds(player, stats, old_row, "batting")
-    elif stat_type == "pitching":
-        if (old_row is None or is_zero_row(old_row, PITCHING_COLS)) and not is_zero_row(stats, PITCHING_COLS):
-            push(
-                f"Pitcher {player['Name']} has arrived!",
-                f"{player['School']} ({player['Division']})\n"
-                f"ERA: {stats.get('ERA','--')}  IP: {stats.get('IP','--')}  K: {stats.get('SO','--')}",
-                priority=1,
-            )
-        check_thresholds(player, stats, old_row, "pitching")
-
-
 def process_stat(tabs, page_data, player, stat_type):
-    """Read one stat type for a player and queue its writes, or raise without queueing."""
+    """Read one stat type for a player and queue its writes, or raise without queueing.
+
+    Returns the player's events for this stat type (see stat_events).
+    """
     current, history = tabs[stat_type]
     stats, note = player_stats(page_data, stat_type, player.get("Jersey", ""))
     _, old_row = current.current(player["PlayerID"])
@@ -946,7 +928,10 @@ def process_stat(tabs, page_data, player, stat_type):
         print(f"    {stat_type}: updated, snapshot queued")
     else:
         print(f"    {stat_type}: updated, unchanged since last snapshot")
-    notify(player, stat_type, stats, old_row)
+    events = stat_events(player, stat_type, stats, old_row)
+    for event in events:
+        print(f"    Event: {event['message']}")
+    return events
 
 
 def open_tabs(sheet, stat_types):
@@ -967,11 +952,16 @@ def group_by_page(players):
 
 
 def scrape_players(sheet, page, players, schools=None):
-    """Scrape every player and write the results. Returns (ok_names, failed_items)."""
+    """Scrape every player and write the results.
+
+    Returns (ok_names, failed_items, events). Events are kept only for players
+    whose stats were all read and written (see stat_events).
+    """
     schools = load_schools() if schools is None else schools
     needed = [st for st in STAT_JOBS if any(st in stat_types_for(p) for p in players)]
     tabs = open_tabs(sheet, needed)
     errors = {p["PlayerID"]: [] for p in players}
+    found = {p["PlayerID"]: [] for p in players}
     log_rows = []
 
     for url, group in group_by_page(players).items():
@@ -989,7 +979,7 @@ def scrape_players(sheet, page, players, schools=None):
                 try:
                     if load_error:
                         raise load_error
-                    process_stat(tabs, page_data, player, st)
+                    found[player["PlayerID"]] += process_stat(tabs, page_data, player, st)
                 except Exception as e:
                     print(f"    ERROR ({st}): {e}")
                     errors[player["PlayerID"]].append(f"{st}: {e}")
@@ -1020,7 +1010,17 @@ def scrape_players(sheet, page, players, schools=None):
         sheet.worksheet("Scrape_Log").append_rows(log_rows)
     except Exception as e:  # logging must not fail the run
         print(f"    Warning: could not write Scrape_Log: {e}")
-    return ok, failed
+    events = [e for p in players if not errors[p["PlayerID"]] for e in found[p["PlayerID"]]]
+    return ok, failed, events
+
+
+def events_note(events, limit=10):
+    """One line for the Run_Log Notes column, e.g. 'Events: A has arrived: ...; B: HR 1 (was 0)'."""
+    if not events:
+        return ""
+    shown = [e["message"] for e in events[:limit]]
+    more = f"; and {len(events) - limit} more" if len(events) > limit else ""
+    return "Events: " + "; ".join(shown) + more
 
 
 # ── MAIN ──────────────────────────────────────────────────────────────────────
@@ -1040,10 +1040,10 @@ def main(test_player_id=None):
         browser = pw.chromium.launch(headless=True)
         context = browser.new_context(user_agent=user_agent(browser.version))
         page = context.new_page()
-        ok_players, failed_players = scrape_players(sheet, page, players)
+        ok_players, failed_players, events = scrape_players(sheet, page, players)
         browser.close()
 
-    return record_run(sheet, "Stats scraper", ok_players, failed_players)
+    return record_run(sheet, "Stats scraper", ok_players, failed_players, notes=events_note(events))
 
 
 if __name__ == "__main__":
