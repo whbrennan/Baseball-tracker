@@ -28,6 +28,7 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 import time
 
@@ -82,7 +83,9 @@ def classify(season, requested_url, final_url, status, title_text):
         return "NOT PUBLISHED", f"redirects to {final_url}"
     if got.hostname != want.hostname:
         return "MOVED", f"now at {got.scheme}://{got.hostname} -- update the URL"
-    if str(season) not in title_text:
+    # A season shows as "2027", or academic-year style as "2026-27" (ECU).
+    academic = re.compile(rf"\b{season - 1}\s*[-–/]\s*(?:{season}|{str(season)[2:]})\b")
+    if str(season) not in title_text and not academic.search(title_text):
         return "WRONG SEASON", (title_text.strip()[:80] or "no title")
     return "OK", title_text.strip()[:80]
 
