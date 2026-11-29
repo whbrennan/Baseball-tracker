@@ -264,7 +264,7 @@ def test_doubleheaders_are_numbered_in_page_order():
 def test_game_ids_from_box_scores_else_stable_fallback():
     games = table_games("monmouth_schedule", "Monmouth")
     played = [g for g in games if g["STATUS"] == "final"]
-    assert all(g["GAME_ID"].startswith("box-") for g in played)
+    assert all(g["GAME_ID"].startswith("monmouth-box-") for g in played)
     assert len({g["GAME_ID"] for g in games}) == len(games)
     njit = next(g for g in games if g["OPPONENT"] == "NJIT" and g["DATE"] == "2026-03-04")
     assert njit["GAME_ID"] == "monmouth-2026-03-04-1"
@@ -306,6 +306,16 @@ def test_game_status(result, texts, status):
 ])
 def test_split_time(raw, time, note):
     assert SS.split_time(raw) == (time, note)
+
+
+def test_game_ids_unique_across_schools():
+    # Box-score numbers repeat between sites; IDs must not.
+    a = SS._build_game("Iona", "D1", "2026-02-13", "1PM", "X", "H", "", "", "L, 0-2", "", game_id="box-17170")
+    b = SS._build_game("Christopher Newport", "D3", "2026-02-20", "1PM", "Y", "H", "", "", "W, 1-0", "", game_id="box-17170")
+    SS.number_games([a, b])
+    assert (a["GAME_ID"], b["GAME_ID"]) == ("iona-box-17170", "christopher-newport-box-17170")
+    SS.number_games([a, b])  # running again doesn't add a second prefix
+    assert a["GAME_ID"] == "iona-box-17170"
 
 
 def test_kept_rows_from_before_these_columns_get_them():

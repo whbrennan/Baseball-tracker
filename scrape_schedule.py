@@ -370,8 +370,9 @@ def game_status(result, *texts):
 
 
 def number_games(games):
-    """Fill GAME_NUM (1, 2, ... per school per day, in page order), any missing
-    STATUS, and a GAME_ID for games without a site ID. Returns the games."""
+    """Fill GAME_NUM (1, 2, ... per school per day, in page order) and any
+    missing STATUS, and make GAME_ID unique across schools: the site's ID
+    with the school in front, or school-date-number. Returns the games."""
     counts = {}
     for game in games:
         key = (game.get("SCHOOL", ""), game.get("DATE", ""))
@@ -379,9 +380,15 @@ def number_games(games):
         game["GAME_NUM"] = str(counts[key])
         if game.get("STATUS") not in STATUSES:
             game["STATUS"] = game_status(game.get("RESULT"), game.get("TIME"), game.get("NOTE"))
-        if not game.get("GAME_ID"):
-            slug = re.sub(r"[^a-z0-9]+", "-", str(game.get("SCHOOL", "")).lower()).strip("-")
+        # Site IDs are only unique within one school's website (Iona's and
+        # CNU's box score 17170 are different games), so every ID starts
+        # with the school.
+        slug = re.sub(r"[^a-z0-9]+", "-", str(game.get("SCHOOL", "")).lower()).strip("-")
+        game_id = str(game.get("GAME_ID") or "")
+        if not game_id:
             game["GAME_ID"] = f"{slug}-{game.get('DATE', '')}-{counts[key]}"
+        elif not game_id.startswith(f"{slug}-"):
+            game["GAME_ID"] = f"{slug}-{game_id}"
     return games
 
 
