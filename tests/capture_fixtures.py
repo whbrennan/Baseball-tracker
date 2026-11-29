@@ -30,6 +30,10 @@ PAGES = {
     "maryland_stats": ("browser", "https://umterps.com/sports/baseball/stats/2026"),
     # Schedule print pages.
     "etsu_schedule": ("requests", "https://etsubucs.com/sports/baseball/schedule/2026?print=true"),
+    # Cancelled games and a game suspended to the next day.
+    "iona_schedule": ("requests", "https://ionagaels.com/sports/baseball/schedule/2026?print=true"),
+    # Postponed and cancelled games.
+    "monmouth_schedule": ("requests", "https://monmouthhawks.com/sports/baseball/schedule/2026?print=true"),
 }
 
 

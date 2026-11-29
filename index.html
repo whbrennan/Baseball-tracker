@@ -110,6 +110,10 @@ td:first-child,td:nth-child(2),td:nth-child(3){text-align:left;}
 .game-badges{display:flex;gap:6px;align-items:center;flex-shrink:0;}
 .badge-home{background:#1a6b2a;color:#fff;padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;}
 .badge-away{background:#333;color:#aaa;padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;}
+.badge-status{background:#5a1d1d;color:#ffb4a8;padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;text-transform:uppercase;}
+.badge-game{background:#1e3448;color:#e8edf2;padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;}
+.game-card.not-played{opacity:.6;}
+.game-note{font-size:.72rem;color:var(--muted);margin-top:2px;}
 .badge-div{background:var(--border);color:var(--muted);padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;}
 .badge-tv{background:#000;color:#fff;padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:700;}
 .game-score{margin-top:10px;padding:10px 14px;background:var(--dark);border-radius:6px;display:flex;align-items:center;justify-content:space-between;}
@@ -664,9 +668,21 @@ async function fetchTodaySchedule(todayStr) {
       tv:         r[idx('TV')]          || '',
       result:     r[idx('RESULT')]      || '',
       espnTeamId: r[idx('ESPN_TEAM_ID')] || '',
+      // Added for #31; rows written before then have none of these.
+      status:     (r[idx('STATUS')]     || '').toLowerCase(),
+      gameNum:    parseInt(r[idx('GAME_NUM')], 10) || 0,
+      note:       r[idx('NOTE')]        || '',
     }))
-    .sort((a, b) => sortTime(a.time) - sortTime(b.time));
+    .sort((a, b) => sortTime(a.time) - sortTime(b.time) || a.gameNum - b.gameNum)
+    .map((g, _, all) => {
+      // Rows from before GAME_NUM existed: number a school's games by time.
+      if (!g.gameNum) g.gameNum = all.filter(x => x.school === g.school).indexOf(g) + 1;
+      return g;
+    });
 }
+
+// Games that won't be played today: no score lookup, shown dimmed.
+const NOT_PLAYED = new Set(['postponed', 'cancelled', 'suspended']);
 
 async function fetchEspnScores(todayStr) {
   try {
@@ -685,13 +701,16 @@ async function fetchEspnScores(todayStr) {
       const clock  = ev.status?.displayClock || '';
       for (const team of (comp.competitors || [])) {
         const opp = comp.competitors.find(t => t.id !== team.id);
-        map[team.id] = {
+        // A team can play twice in a day (doubleheader): keep every game.
+        (map[team.id] = map[team.id] || []).push({
           teamScore: team.score || '0',
           oppScore:  opp?.score || '0',
           state, status, period, clock,
-        };
+          start: ev.date || '',
+        });
       }
     }
+    for (const id in map) map[id].sort((a, b) => a.start.localeCompare(b.start));
     return map;
   } catch { return {}; }
 }
@@ -706,8 +725,17 @@ function renderTodayGames(games, espnScores) {
       </div>`;
     return;
   }
+  // Each school's games today in order, and the ones actually being played,
+  // so a doubleheader's second game takes ESPN's second game for that team.
+  const bySchool = {};
+  games.slice().sort((a, b) => a.gameNum - b.gameNum)
+    .forEach(g => (bySchool[g.school] = bySchool[g.school] || []).push(g));
   el.innerHTML = games.map(g => {
     const players  = SCHOOL_PLAYERS[g.school] || [];
+    const sameDay  = bySchool[g.school] || [g];
+    const notPlayed = NOT_PLAYED.has(g.status);
+    const gameBadge = sameDay.length > 1 ? `<span class="badge-game">GAME ${esc(g.gameNum)}</span>` : '';
+    const statusBadge = notPlayed ? `<span class="badge-status">${esc(g.status)}</span>` : '';
     const ha       = g.homeAway === 'A' ? 'at' : 'vs';
     const haBadge  = g.homeAway === 'H' ? '<span class="badge-home">HOME</span>'
                    : g.homeAway === 'N' ? '<span class="badge-away">NEUTRAL</span>'
@@ -715,8 +743,13 @@ function renderTodayGames(games, espnScores) {
     const tvBadge  = g.tv ? `<span class="badge-tv">${esc(g.tv)}</span>` : '';
     const divBadge = `<span class="badge-div">${esc(g.division)}</span>`;
     let scoreBlock = '';
-    const live = g.espnTeamId ? espnScores[g.espnTeamId] : null;
-    if (live) {
+    const playing = sameDay.filter(x => !NOT_PLAYED.has(x.status));
+    const live = (g.espnTeamId && !notPlayed)
+      ? (espnScores[g.espnTeamId] || [])[playing.indexOf(g)] || null
+      : null;
+    if (notPlayed) {
+      scoreBlock = '';
+    } else if (live) {
       const isLive  = live.state === 'in';
       const isFinal = live.state === 'post';
       const statusTxt = isLive
@@ -728,7 +761,7 @@ function renderTodayGames(games, espnScores) {
           <span class="game-score-val">${esc(live.teamScore)} – ${esc(live.oppScore)}</span>
           <span class="game-score-status ${statusCls}">${esc(statusTxt)}</span>
         </div>`;
-    } else if (g.result) {
+    } else if (g.result && /^[WLT],/.test(g.result)) {
       const wl  = g.result.startsWith('W') ? 'status-win' : g.result.startsWith('L') ? 'status-loss' : 'status-final';
       scoreBlock = `
         <div class="game-score">
@@ -740,13 +773,14 @@ function renderTodayGames(games, espnScores) {
       ? `<div class="game-players">👤 ${players.map(esc).join(' · ')}</div>`
       : '';
     return `
-      <div class="game-card">
+      <div class="game-card${notPlayed ? ' not-played' : ''}">
         <div class="game-card-top">
           <div>
             <div class="game-matchup">${esc(g.school)} ${ha} ${esc(g.opponent)}</div>
             <div class="game-meta">${[g.location, g.time].filter(Boolean).map(esc).join(' · ')}</div>
+            ${g.note ? `<div class="game-note">${esc(g.note)}</div>` : ''}
           </div>
-          <div class="game-badges">${haBadge}${divBadge}${tvBadge}</div>
+          <div class="game-badges">${statusBadge}${gameBadge}${haBadge}${divBadge}${tvBadge}</div>
         </div>
         ${scoreBlock}
         ${playerLine}
@@ -755,10 +789,13 @@ function renderTodayGames(games, espnScores) {
 }
 
 function sortTime(t) {
-  if (!t || t === 'TBA') return 9999;
-  const m = t.replace(/\s/g,'').match(/(\d{1,2}):(\d{2})(AM|PM)/i);
+  // Minutes after midnight for "4:00PM", "2pm", "11AM", "Noon"; unknown times last.
+  const s = String(t || '').replace(/\s/g, '').toLowerCase();
+  if (s.startsWith('noon')) return 12 * 60;
+  if (s.startsWith('midnight')) return 0;
+  const m = s.match(/^(\d{1,2})(?::(\d{2}))?([ap])m/);
   if (!m) return 9999;
-  let h = parseInt(m[1]); const min = parseInt(m[2]); const pm = m[3].toUpperCase()==='PM';
+  let h = parseInt(m[1]); const min = parseInt(m[2] || '0'); const pm = m[3] === 'p';
   if (pm && h!==12) h+=12;
   if (!pm && h===12) h=0;
   return h*60+min;
