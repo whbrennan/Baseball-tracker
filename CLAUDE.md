@@ -26,7 +26,8 @@ school websites (Sidearm) ──> scraper.py / scrape_schedule.py on GitHub Acti
 | `scrape_schedule.py` | Schedules: fetches each school's `?print=true` schedule page (requests + BeautifulSoup) and rewrites the Schedule tab |
 | `index.html` | The whole dashboard (vanilla JS + Chart.js). Reads the sheet's tabs as CSV |
 | `season.json`, `season.py` | The tracked season and the rules that turn it into URLs and dates |
-| `schools.json` | One entry per school: schedule URL template, division, ESPN team ID, optional layout overrides |
+| `schools.json` | One entry per school: schedule URL template, division, ESPN team ID, optional layout overrides, optional `first_season` / `last_season` (a school added ahead of time is skipped until then) |
+| `roster_watch.json`, `roster_watch.py` | Next season's roster changes, checked weekly against each school's official roster page (number, position, class, two-way) into one issue labelled `roster-watch`. Report only |
 | `sites.py` | Browser user agent and per-site layout overrides |
 | `run_status.py` | End-of-run summary: Run_Log tab, job summary, exit 1 when >25% failed |
 | `check_season.py` | Preseason check that every schedule/stats URL works for a season |
@@ -80,7 +81,7 @@ on main.
 January, weekly otherwise), `backup.yml` (nightly
 in season), `tests.yml`, `security.yml` (CodeQL advanced setup, pip-audit,
 weekly report issue), `maintenance.yml` (monthly keep-alive, January
-checklist), and manual ones: `preseason.yml`, `fix_players.yml`,
+checklist), `roster_watch.yml` (weekly roster report issue), and manual ones: `preseason.yml`, `fix_players.yml`,
 `repair_history.yml`, `fix_history.yml`. Everything that writes the stats tabs
 shares the `sheet-stats` concurrency group.
 

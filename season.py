@@ -57,3 +57,16 @@ def season_url(url, season=None):
     base, sep, query = url.partition("?")
     new_base, found = _SEASON_SEGMENT.subn(lambda m: f"{m.group(1)}/{season}", base.rstrip("/"), count=1)
     return new_base + sep + query if found else url
+
+
+def active_in(school_cfg, season=None):
+    """True if a schools.json entry is tracked in season.
+
+    Optional "first_season" / "last_season" let a school be added ahead of
+    time (a new player's school for next season) or kept for history after
+    its last player leaves.
+    """
+    season = SEASON if season is None else season
+    first = school_cfg.get("first_season")
+    last = school_cfg.get("last_season")
+    return (first is None or int(first) <= season) and (last is None or season <= int(last))

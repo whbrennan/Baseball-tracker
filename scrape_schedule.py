@@ -29,7 +29,7 @@ from gspread.http_client import BackOffHTTPClient
 from gspread.utils import rowcol_to_a1
 
 from run_status import record_run
-from season import SEASON, season_for_date, season_url, year_for_month
+from season import SEASON, active_in, season_for_date, season_url, year_for_month
 from sites import BROWSER_UA
 
 # ── Config ────────────────────────────────────────────────────────────────────
@@ -633,7 +633,7 @@ def main(today_only=False):
         sys.exit(f"ERROR: {SCHOOLS_FILE} not found.")
 
     with open(SCHOOLS_FILE) as f:
-        schools = json.load(f)
+        schools = [s for s in json.load(f) if active_in(s)]
     school_names = [s.get("school", "?") for s in schools]
     config = {s.get("school", "?"): s for s in schools}
 

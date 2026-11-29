@@ -1,0 +1,20 @@
+{
+  "_comment": "Roster changes for the coming season, checked weekly against each school's official roster by roster_watch.py (Roster Watch workflow). 'school' is the name used in schools.json. 'expect' is what we think the player is (Hitter, Pitcher, Two-way or unknown); the roster's position confirms it. Edit freely as details come in.",
+  "season": 2027,
+  "joining": [
+    {"name": "Michael Bowden", "school": "Christopher Newport", "expect": "Hitter"},
+    {"name": "Quinn Pak", "school": "Eastern Connecticut State", "expect": "Hitter"},
+    {"name": "Aiden Spagna", "school": "Boston College", "expect": "Hitter"},
+    {"name": "Michael Zingaro", "school": "Allegheny", "expect": "Pitcher"},
+    {"name": "Eddie Ridolfi", "school": "Shenandoah", "expect": "Pitcher"},
+    {"name": "Andrew Webb", "school": "University of Lynchburg", "expect": "Hitter"},
+    {"name": "Colton Hicks", "school": "Gardner-Webb", "expect": "Hitter"},
+    {"name": "Ben Drinkwine", "school": "UNC Wilmington", "expect": "Hitter"}
+  ],
+  "leaving": [
+    {"name": "Chad Yates", "school": "William & Mary", "confirmed": true,
+     "note": "Confirmed by the owner: no longer at William & Mary (first written as \"Chad Hicks\")."},
+    {"name": "Jack McDonald", "school": "Harford Community College", "confirmed": true,
+     "note": "Confirmed by the owner: not playing in 2027."}
+  ]
+}
