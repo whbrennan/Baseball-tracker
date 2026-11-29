@@ -34,6 +34,11 @@ PAGES = {
     "iona_schedule": ("requests", "https://ionagaels.com/sports/baseball/schedule/2026?print=true"),
     # Postponed and cancelled games.
     "monmouth_schedule": ("requests", "https://monmouthhawks.com/sports/baseball/schedule/2026?print=true"),
+    # Roster print pages: card layout (CNU, 2027) and table layout (W&M 2027;
+    # Bridgewater, whose default page still shows 2026).
+    "cnu_roster_2027": ("requests", "https://www.cnusports.com/sports/baseball/roster/2027?print=true"),
+    "wm_roster_2027": ("requests", "https://tribeathletics.com/sports/baseball/roster/2027?print=true"),
+    "bridgewater_roster": ("requests", "https://bridgewatereagles.com/sports/baseball/roster?print=true"),
 }
 
 

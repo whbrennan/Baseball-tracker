@@ -35,7 +35,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from season import SEASON, season_url
+from season import SEASON, active_in, season_url
 
 # Verdicts that are reported but don't fail the check.
 WARNINGS = ("MOVED",)
@@ -60,7 +60,7 @@ def targets(season, schools, players):
     """[(label, url)] for every schedule and stats page to check."""
     out = []
     for s in schools:
-        if s.get("schedule_url"):
+        if s.get("schedule_url") and active_in(s, season):
             base = season_url(s["schedule_url"], season)
             sep = "&" if "?" in base else "?"
             out.append((f"schedule: {s['school']}", f"{base}{sep}print=true"))

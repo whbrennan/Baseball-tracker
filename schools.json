@@ -85,7 +85,8 @@
     "schedule_url": "https://tribeathletics.com/sports/baseball/schedule/{season}",
     "espn_team_id": "289",
     "players": ["Chad Yates"],
-    "notes": ""
+    "last_season": 2026,
+    "notes": "No tracked player after 2026 (Chad Yates left)."
   },
   {
     "school": "Wingate",
@@ -117,7 +118,8 @@
     "schedule_url": "https://harfordathletics.com/sports/baseball/schedule/{season}",
     "espn_team_id": "",
     "players": ["Jack McDonald"],
-    "notes": "NJCAA — no ESPN coverage"
+    "last_season": 2026,
+    "notes": "NJCAA — no ESPN coverage. No tracked player after 2026 (Jack McDonald left)."
   },
   {
     "school": "George Washington",
@@ -167,5 +169,59 @@
     "espn_team_id": "",
     "players": ["Maddox Webb"],
     "notes": ""
+  },
+  {
+    "school": "Eastern Connecticut State",
+    "division": "D3",
+    "schedule_url": "https://gowarriorathletics.com/sports/baseball/schedule/{season}",
+    "espn_team_id": "",
+    "players": ["Quinn Pak"],
+    "first_season": 2027,
+    "notes": "Added for 2027. Website address not yet confirmed: the Preseason URL Check and Roster Watch will show it."
+  },
+  {
+    "school": "Boston College",
+    "division": "D1",
+    "schedule_url": "https://bceagles.com/sports/baseball/schedule/{season}",
+    "espn_team_id": "86",
+    "players": ["Aiden Spagna"],
+    "first_season": 2027,
+    "notes": "Added for 2027 (Aiden Spagna). Website address not yet confirmed: the Preseason URL Check and Roster Watch will show it."
+  },
+  {
+    "school": "Allegheny",
+    "division": "D3",
+    "schedule_url": "https://alleghenygators.com/sports/baseball/schedule/{season}",
+    "espn_team_id": "",
+    "players": ["Michael Zingaro"],
+    "first_season": 2027,
+    "notes": "Added for 2027. Website address not yet confirmed: the Preseason URL Check and Roster Watch will show it."
+  },
+  {
+    "school": "Shenandoah",
+    "division": "D3",
+    "schedule_url": "https://suhornets.com/sports/baseball/schedule/{season}",
+    "espn_team_id": "",
+    "players": ["Eddie Ridolfi"],
+    "first_season": 2027,
+    "notes": "Added for 2027. Website address not yet confirmed: the Preseason URL Check and Roster Watch will show it."
+  },
+  {
+    "school": "Gardner-Webb",
+    "division": "D1",
+    "schedule_url": "https://gwusports.com/sports/baseball/schedule/{season}",
+    "espn_team_id": "356",
+    "players": ["Colton Hicks"],
+    "first_season": 2027,
+    "notes": "Added for 2027. Website address not yet confirmed: the Preseason URL Check and Roster Watch will show it."
+  },
+  {
+    "school": "UNC Wilmington",
+    "division": "D1",
+    "schedule_url": "https://uncwsports.com/sports/baseball/schedule/{season}",
+    "espn_team_id": "152",
+    "players": ["Ben Drinkwine"],
+    "first_season": 2027,
+    "notes": "Added for 2027. Website address not yet confirmed: the Preseason URL Check and Roster Watch will show it."
   }
 ]

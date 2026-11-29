@@ -1,0 +1,44 @@
+name: Roster Watch
+
+# Weekly check of the coming season's roster changes (roster_watch.json)
+# against each school's official roster page. Updates one issue labelled
+# roster-watch with what it finds. Reads public pages only; never writes to
+# the sheet.
+on:
+  schedule:
+    - cron: '29 13 * * 2'   # Tuesdays, 9:29am EDT
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # open or update the Roster Watch issue
+    env:
+      PYTHONUNBUFFERED: '1'
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check rosters
+        run: python roster_watch.py --issue
